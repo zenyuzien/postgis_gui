@@ -1,0 +1,1281 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>PostGIS GUI</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  :root {
+    --sidebar-bg: #0f172a;
+    --sidebar-hover: #1e293b;
+    --sidebar-active: #1d4ed8;
+    --header-bg: #1e293b;
+    --accent: #3b82f6;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: 'Inter', system-ui, sans-serif; background: #f1f5f9; }
+
+  /* ── Sidebar ── */
+  #sidebar {
+    background: var(--sidebar-bg);
+    color: #cbd5e1;
+    width: 260px;
+    min-width: 260px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .sidebar-section-title {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: #475569;
+    padding: 12px 14px 4px;
+  }
+  .db-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 14px;
+    cursor: pointer;
+    font-size: 13px;
+    border-radius: 0;
+    transition: background 0.1s;
+  }
+  .db-item:hover { background: var(--sidebar-hover); }
+  .db-item.active { background: var(--sidebar-active); color: #fff; }
+  .schema-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 14px;
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 600;
+    color: #94a3b8;
+    transition: background 0.1s;
+  }
+  .schema-item:hover { background: var(--sidebar-hover); }
+  .table-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 14px 4px 30px;
+    cursor: pointer;
+    font-size: 12.5px;
+    color: #94a3b8;
+    transition: background 0.1s;
+  }
+  .table-item:hover { background: var(--sidebar-hover); color: #e2e8f0; }
+  .table-item.active { background: #1e3a6e; color: #93c5fd; }
+
+  /* ── Header ── */
+  #header {
+    background: var(--header-bg);
+    color: #f8fafc;
+    padding: 0 18px;
+    height: 50px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    border-bottom: 1px solid #334155;
+    flex-shrink: 0;
+  }
+
+  /* ── Tabs ── */
+  .tab-bar {
+    background: #fff;
+    border-bottom: 1px solid #e2e8f0;
+    display: flex;
+    align-items: center;
+    padding: 0 16px;
+    gap: 2px;
+    flex-shrink: 0;
+  }
+  .tab-btn {
+    padding: 10px 16px;
+    font-size: 13px;
+    font-weight: 500;
+    color: #64748b;
+    border-bottom: 2px solid transparent;
+    cursor: pointer;
+    transition: all 0.1s;
+    white-space: nowrap;
+  }
+  .tab-btn:hover { color: #1e40af; }
+  .tab-btn.active { color: #1d4ed8; border-bottom-color: #1d4ed8; }
+
+  /* ── Data Table ── */
+  .data-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .data-table th {
+    background: #f8fafc;
+    padding: 8px 12px;
+    text-align: left;
+    font-weight: 600;
+    font-size: 12px;
+    color: #475569;
+    border-bottom: 2px solid #e2e8f0;
+    cursor: pointer;
+    white-space: nowrap;
+    user-select: none;
+    position: sticky;
+    top: 0;
+    z-index: 1;
+  }
+  .data-table th:hover { background: #f1f5f9; color: #1d4ed8; }
+  .data-table td {
+    padding: 7px 12px;
+    border-bottom: 1px solid #f1f5f9;
+    max-width: 300px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: #334155;
+  }
+  .data-table tr:hover td { background: #eff6ff; }
+  .data-table td.null-val { color: #94a3b8; font-style: italic; }
+  .data-table td.geom-val { color: #7c3aed; font-family: monospace; font-size: 11px; }
+  .data-table td.pk-val { font-weight: 600; color: #1d4ed8; }
+  .data-table td.num-val { text-align: right; font-family: monospace; }
+  .data-table th.sort-active { color: #1d4ed8; background: #eff6ff; }
+
+  /* ── Buttons ── */
+  .btn { padding: 6px 14px; border-radius: 6px; font-size: 13px; font-weight: 500; cursor: pointer; transition: all 0.1s; border: none; display: inline-flex; align-items: center; gap: 5px; }
+  .btn-primary { background: #1d4ed8; color: #fff; }
+  .btn-primary:hover { background: #1e40af; }
+  .btn-success { background: #059669; color: #fff; }
+  .btn-success:hover { background: #047857; }
+  .btn-danger { background: #dc2626; color: #fff; }
+  .btn-danger:hover { background: #b91c1c; }
+  .btn-ghost { background: transparent; color: #64748b; border: 1px solid #e2e8f0; }
+  .btn-ghost:hover { background: #f1f5f9; color: #334155; }
+  .btn-sm { padding: 3px 8px; font-size: 11.5px; border-radius: 4px; }
+  .btn-icon { padding: 4px 7px; border-radius: 4px; }
+
+  /* ── Modals ── */
+  .modal-overlay {
+    position: fixed; inset: 0; z-index: 50;
+    background: rgba(15,23,42,0.6);
+    display: flex; align-items: center; justify-content: center;
+  }
+  .modal-box {
+    background: #fff; border-radius: 12px;
+    box-shadow: 0 25px 60px rgba(0,0,0,0.35);
+    padding: 28px; max-height: 90vh; overflow-y: auto;
+  }
+
+  /* ── Form ── */
+  label { font-size: 12px; font-weight: 600; color: #475569; display: block; margin-bottom: 4px; }
+  input, select, textarea {
+    width: 100%; padding: 8px 10px; border: 1px solid #e2e8f0;
+    border-radius: 6px; font-size: 13px; color: #1e293b;
+    background: #fff; outline: none; transition: border 0.15s;
+  }
+  input:focus, select:focus, textarea:focus { border-color: #3b82f6; box-shadow: 0 0 0 3px rgba(59,130,246,0.12); }
+  input[readonly] { background: #f8fafc; color: #64748b; }
+  .form-group { margin-bottom: 14px; }
+
+  /* ── SQL Editor ── */
+  #sqlInput {
+    font-family: 'JetBrains Mono', 'Fira Code', 'Courier New', monospace;
+    font-size: 13px; line-height: 1.6;
+    min-height: 160px; resize: vertical;
+    background: #0f172a; color: #e2e8f0;
+    border: 1px solid #334155; border-radius: 8px;
+    padding: 12px 14px; width: 100%;
+  }
+  #sqlInput:focus { border-color: #3b82f6; box-shadow: 0 0 0 3px rgba(59,130,246,0.15); }
+
+  /* ── Status badge ── */
+  .badge {
+    padding: 3px 8px; border-radius: 999px; font-size: 11px;
+    font-weight: 600; display: inline-flex; align-items: center; gap: 4px;
+  }
+  .badge-green { background: #dcfce7; color: #166534; }
+  .badge-red   { background: #fee2e2; color: #991b1b; }
+
+  /* ── Scrollable areas ── */
+  .scroll-area { overflow: auto; }
+
+  /* ── Pagination ── */
+  .page-btn {
+    padding: 4px 10px; border-radius: 5px; font-size: 12px;
+    cursor: pointer; border: 1px solid #e2e8f0; background: #fff;
+    color: #374151; transition: all 0.1s;
+  }
+  .page-btn:hover:not(:disabled) { background: #eff6ff; border-color: #bfdbfe; color: #1d4ed8; }
+  .page-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .page-btn.active { background: #1d4ed8; color: #fff; border-color: #1d4ed8; }
+
+  /* ── Map ── */
+  #mapContainer { height: 100%; min-height: 400px; border-radius: 0; }
+
+  /* ── Misc ── */
+  .divider { border: none; border-top: 1px solid #1e293b; margin: 8px 0; }
+  .truncate-cell { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
+  .empty-state { text-align: center; padding: 60px 20px; color: #94a3b8; }
+  .empty-state .big-icon { font-size: 48px; margin-bottom: 12px; }
+  .error-bar { background: #fef2f2; border: 1px solid #fecaca; color: #dc2626; border-radius: 6px; padding: 10px 14px; font-size: 13px; }
+  .info-bar { background: #eff6ff; border: 1px solid #bfdbfe; color: #1e40af; border-radius: 6px; padding: 10px 14px; font-size: 13px; }
+  .spin { animation: spin 1s linear infinite; display: inline-block; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ── Structure table ── */
+  .struct-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .struct-table th { background: #f8fafc; padding: 8px 14px; text-align: left; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b; border-bottom: 2px solid #e2e8f0; }
+  .struct-table td { padding: 8px 14px; border-bottom: 1px solid #f1f5f9; color: #374151; }
+  .struct-table tr:hover td { background: #f8fafc; }
+  .type-badge { background: #f1f5f9; color: #475569; padding: 2px 7px; border-radius: 4px; font-size: 11px; font-family: monospace; }
+  .pk-badge { background: #fef3c7; color: #92400e; padding: 2px 6px; border-radius: 4px; font-size: 10px; font-weight: 700; }
+  .geom-badge { background: #f3e8ff; color: #7e22ce; padding: 2px 6px; border-radius: 4px; font-size: 10px; font-weight: 700; }
+</style>
+</head>
+
+<body class="flex flex-col h-screen overflow-hidden">
+
+<!-- ═══════════════════ HEADER ═══════════════════ -->
+<div id="header">
+  <span style="font-size:20px">🗄️</span>
+  <span style="font-weight:700;font-size:16px;letter-spacing:-0.01em;">PostGIS GUI</span>
+  <div style="flex:1"></div>
+  <div id="connBadge" class="badge badge-red">⬤ Disconnected</div>
+  <span id="connLabel" style="font-size:12px;color:#94a3b8;margin-left:4px;"></span>
+  <button class="btn btn-ghost btn-sm" onclick="openConnectModal()" id="connectBtn">Connect</button>
+  <button class="btn btn-danger btn-sm hidden" onclick="doDisconnect()" id="disconnectBtn">Disconnect</button>
+</div>
+
+<!-- ═══════════════════ MAIN LAYOUT ═══════════════════ -->
+<div style="display:flex;flex:1;overflow:hidden;">
+
+  <!-- ── SIDEBAR ── -->
+  <div id="sidebar">
+
+    <!-- Connection status area -->
+    <div style="padding:12px 14px 8px;" id="sidebarTop">
+      <div style="font-size:11px;color:#475569;">Click Connect to get started</div>
+    </div>
+    <hr class="divider">
+
+    <!-- Databases section -->
+    <div id="dbSection" class="hidden">
+      <div class="sidebar-section-title">Databases</div>
+      <div id="dbList" class="scroll-area" style="max-height:160px;"></div>
+      <hr class="divider">
+    </div>
+
+    <!-- Schema/Table tree -->
+    <div class="sidebar-section-title">Schema Browser</div>
+    <div id="schemaTree" class="scroll-area" style="flex:1;overflow-y:auto;padding-bottom:20px;">
+      <div style="padding:8px 14px;font-size:12px;color:#475569;">Not connected</div>
+    </div>
+
+    <!-- PostGIS info footer -->
+    <div id="sidebarFooter" style="padding:8px 14px;border-top:1px solid #1e293b;font-size:10px;color:#334155;"></div>
+  </div>
+
+  <!-- ── CONTENT AREA ── -->
+  <div style="flex:1;display:flex;flex-direction:column;overflow:hidden;background:#f1f5f9;">
+
+    <!-- Welcome / table view -->
+    <div id="welcomePane" style="flex:1;display:flex;align-items:center;justify-content:center;">
+      <div class="empty-state">
+        <div class="big-icon">🗺️</div>
+        <div style="font-size:18px;font-weight:600;color:#475569;margin-bottom:6px;">PostGIS GUI</div>
+        <div style="font-size:14px;">Connect to a PostgreSQL database and select a table to begin</div>
+      </div>
+    </div>
+
+    <!-- Table pane (hidden until table selected) -->
+    <div id="tablePane" style="display:none;flex:1;flex-direction:column;overflow:hidden;">
+
+      <!-- Breadcrumb + tabs -->
+      <div style="background:#fff;border-bottom:1px solid #e2e8f0;padding:0 16px;display:flex;align-items:center;gap:0;flex-shrink:0;">
+        <span id="tableBreadcrumb" style="font-size:13px;color:#64748b;padding:10px 0;margin-right:16px;font-family:monospace;"></span>
+        <div class="tab-bar" style="border:none;padding:0;gap:2px;flex:1;">
+          <div class="tab-btn active" onclick="switchTab('data')" id="tab-data">📋 Data</div>
+          <div class="tab-btn" onclick="switchTab('structure')" id="tab-structure">🔧 Structure</div>
+          <div class="tab-btn" onclick="switchTab('sql')" id="tab-sql">💻 SQL Editor</div>
+          <div class="tab-btn" onclick="switchTab('map')" id="tab-map">🗺️ Map View</div>
+        </div>
+      </div>
+
+      <!-- TAB: DATA -->
+      <div id="pane-data" style="flex:1;display:flex;flex-direction:column;overflow:hidden;">
+        <!-- Toolbar -->
+        <div style="background:#fff;padding:10px 16px;border-bottom:1px solid #e2e8f0;display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex-shrink:0;">
+          <input id="searchInput" type="text" placeholder="🔍 Search..." style="width:220px;"
+                 oninput="debounceSearch(this.value)">
+          <div style="flex:1;"></div>
+          <span id="rowCount" style="font-size:12px;color:#64748b;"></span>
+          <button class="btn btn-success btn-sm" onclick="openAddModal()" id="addRowBtn">＋ Add Row</button>
+          <button class="btn btn-ghost btn-sm" onclick="refreshData()">↺ Refresh</button>
+        </div>
+        <!-- Table wrapper -->
+        <div style="flex:1;overflow:auto;" id="dataTableWrap">
+          <table class="data-table" id="dataTable">
+            <thead id="dataHead"></thead>
+            <tbody id="dataBody"></tbody>
+          </table>
+        </div>
+        <!-- Pagination -->
+        <div id="pagination" style="background:#fff;border-top:1px solid #e2e8f0;padding:8px 16px;display:flex;align-items:center;gap:6px;flex-shrink:0;flex-wrap:wrap;">
+        </div>
+      </div>
+
+      <!-- TAB: STRUCTURE -->
+      <div id="pane-structure" style="display:none;flex:1;overflow:auto;padding:20px;">
+        <div id="structureContent"></div>
+      </div>
+
+      <!-- TAB: SQL EDITOR -->
+      <div id="pane-sql" style="display:none;flex:1;flex-direction:column;overflow:hidden;padding:16px;gap:12px;">
+        <div style="display:flex;gap:8px;align-items:flex-start;">
+          <textarea id="sqlInput" placeholder="SELECT * FROM public.my_table LIMIT 10;
+-- Ctrl+Enter or Cmd+Enter to run"></textarea>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <button class="btn btn-primary" onclick="runSQL()">▶ Run Query</button>
+          <button class="btn btn-ghost btn-sm" onclick="document.getElementById('sqlInput').value=''">Clear</button>
+          <span id="sqlStatus" style="font-size:12px;color:#64748b;"></span>
+        </div>
+        <div id="sqlResults" style="flex:1;overflow:auto;"></div>
+      </div>
+
+      <!-- TAB: MAP -->
+      <div id="pane-map" style="display:none;flex:1;flex-direction:column;overflow:hidden;">
+        <div style="background:#fff;border-bottom:1px solid #e2e8f0;padding:8px 16px;display:flex;align-items:center;gap:10px;flex-shrink:0;">
+          <label style="margin:0;font-size:12px;font-weight:600;color:#475569;">Geometry column:</label>
+          <select id="geomColSelect" style="width:200px;" onchange="loadMap()"></select>
+          <button class="btn btn-primary btn-sm" onclick="loadMap()">Load Map</button>
+          <span id="mapStatus" style="font-size:12px;color:#64748b;"></span>
+        </div>
+        <div style="flex:1;" id="mapContainer"></div>
+      </div>
+
+    </div><!-- end tablePane -->
+  </div><!-- end content -->
+</div><!-- end main -->
+
+<!-- ═══════════════════ CONNECT MODAL ═══════════════════ -->
+<div id="connectModal" class="modal-overlay" style="display:none;">
+  <div class="modal-box" style="width:420px;">
+    <div style="display:flex;align-items:center;gap:10px;margin-bottom:20px;">
+      <span style="font-size:24px;">🗄️</span>
+      <div>
+        <div style="font-size:17px;font-weight:700;color:#0f172a;">Connect to PostgreSQL</div>
+        <div style="font-size:12px;color:#64748b;">Enter your database connection details</div>
+      </div>
+    </div>
+    <div id="connectError" class="error-bar hidden" style="margin-bottom:14px;"></div>
+
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+      <div class="form-group" style="grid-column:span 2;">
+        <label>Host</label>
+        <input id="f_host" value="localhost" placeholder="localhost">
+      </div>
+      <div class="form-group">
+        <label>Port</label>
+        <input id="f_port" value="5432" type="number">
+      </div>
+      <div class="form-group">
+        <label>Database</label>
+        <input id="f_database" value="gisdb" placeholder="postgres">
+      </div>
+      <div class="form-group">
+        <label>Username</label>
+        <input id="f_user" value="appuser" placeholder="postgres">
+      </div>
+      <div class="form-group">
+        <label>Password</label>
+        <input id="f_password" type="password" value="app123" placeholder="••••••••">
+      </div>
+    </div>
+
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px;">
+      <button class="btn btn-ghost" onclick="hideModal('connectModal')" id="connectCancelBtn">Cancel</button>
+      <button class="btn btn-primary" onclick="doConnect()" id="connectSubmitBtn">Connect</button>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════ ROW MODAL (Add / Edit) ═══════════════════ -->
+<div id="rowModal" class="modal-overlay" style="display:none;">
+  <div class="modal-box" style="width:500px;">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:18px;">
+      <div style="font-size:16px;font-weight:700;color:#0f172a;" id="rowModalTitle">Add Row</div>
+      <button class="btn btn-ghost btn-sm" onclick="hideModal('rowModal')">✕</button>
+    </div>
+    <div id="rowError" class="error-bar hidden" style="margin-bottom:12px;"></div>
+    <form id="rowForm" onsubmit="return false;">
+      <div id="rowFields"></div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px;">
+        <button class="btn btn-ghost" onclick="hideModal('rowModal')">Cancel</button>
+        <button class="btn btn-primary" onclick="saveRow()" id="rowSaveBtn">Save</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- ═══════════════════ DELETE CONFIRM MODAL ═══════════════════ -->
+<div id="deleteModal" class="modal-overlay" style="display:none;">
+  <div class="modal-box" style="width:380px;">
+    <div style="font-size:16px;font-weight:700;color:#0f172a;margin-bottom:10px;">⚠️ Delete Row</div>
+    <div style="font-size:14px;color:#475569;margin-bottom:20px;">
+      This will permanently delete the selected row. This action cannot be undone.
+    </div>
+    <div id="deleteDetail" style="background:#fef2f2;border:1px solid #fecaca;border-radius:6px;padding:10px;font-size:12px;font-family:monospace;color:#991b1b;margin-bottom:18px;"></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;">
+      <button class="btn btn-ghost" onclick="hideModal('deleteModal')">Cancel</button>
+      <button class="btn btn-danger" onclick="executeDelete()">Delete Row</button>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════ JAVASCRIPT ═══════════════════ -->
+<script>
+// ─── State ────────────────────────────────────────────────────────────────────
+const S = {
+  connected: false,
+  connInfo: {},
+  databases: [],
+  activeDb: null,
+  schemas: [],
+  expandedSchemas: new Set(),
+  tablesBySchema: {},
+  schema: null,
+  table: null,
+  columns: [],
+  pks: [],
+  geomCols: [],
+  rows: [],
+  total: 0,
+  page: 1,
+  limit: 100,
+  search: '',
+  sortCol: '',
+  sortDir: 'ASC',
+  tab: 'data',
+  sqlText: '',
+  editRow: null,
+  pendingDeletePK: null,
+  map: null,
+  mapLayer: null,
+  activeGeomCol: null,
+};
+
+// ─── API ──────────────────────────────────────────────────────────────────────
+async function api(method, path, body) {
+  const opts = { method, headers: {} };
+  if (body !== undefined) {
+    opts.headers['Content-Type'] = 'application/json';
+    opts.body = JSON.stringify(body);
+  }
+  const res = await fetch(path, opts);
+  const ct = res.headers.get('content-type') || '';
+  const data = ct.includes('application/json') ? await res.json() : { detail: await res.text() };
+  if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+  return data;
+}
+
+// ─── Modal helpers ────────────────────────────────────────────────────────────
+function showModal(id) { document.getElementById(id).style.display = 'flex'; }
+function hideModal(id) { document.getElementById(id).style.display = 'none'; }
+
+// ─── Connection ───────────────────────────────────────────────────────────────
+function openConnectModal() {
+  document.getElementById('connectError').classList.add('hidden');
+  showModal('connectModal');
+}
+
+async function doConnect() {
+  const btn = document.getElementById('connectSubmitBtn');
+  const errEl = document.getElementById('connectError');
+  errEl.classList.add('hidden');
+  btn.textContent = '⏳ Connecting…';
+  btn.disabled = true;
+
+  const payload = {
+    host:     document.getElementById('f_host').value.trim(),
+    port:     parseInt(document.getElementById('f_port').value),
+    user:     document.getElementById('f_user').value.trim(),
+    password: document.getElementById('f_password').value,
+    database: document.getElementById('f_database').value.trim(),
+  };
+
+  try {
+    await api('POST', '/api/connect', payload);
+    S.connected = true;
+    S.connInfo = payload;
+    S.activeDb = payload.database;
+    hideModal('connectModal');
+    document.getElementById('connectCancelBtn').classList.remove('hidden');
+    await afterConnect();
+  } catch (e) {
+    errEl.textContent = e.message;
+    errEl.classList.remove('hidden');
+  } finally {
+    btn.textContent = 'Connect';
+    btn.disabled = false;
+  }
+}
+
+async function doDisconnect() {
+  await api('POST', '/api/disconnect');
+  S.connected = false;
+  S.schema = null;
+  S.table = null;
+  S.databases = [];
+  S.schemas = [];
+  S.expandedSchemas.clear();
+  S.tablesBySchema = {};
+  updateHeader();
+  renderSidebar();
+  document.getElementById('welcomePane').style.display = 'flex';
+  document.getElementById('tablePane').style.display = 'none';
+}
+
+async function afterConnect() {
+  updateHeader();
+  try {
+    S.databases = await api('GET', '/api/databases');
+  } catch (_) { S.databases = []; }
+  try {
+    S.schemas = await api('GET', '/api/schemas');
+    // Auto-expand all non-system schemas
+    for (const schema of S.schemas) {
+      const skip = ['pg_catalog', 'information_schema', 'pg_toast'];
+      if (skip.includes(schema)) continue;
+      S.expandedSchemas.add(schema);
+      S.tablesBySchema[schema] = await api('GET', `/api/tables?schema=${encodeURIComponent(schema)}`);
+    }
+  } catch (_) { S.schemas = []; }
+  renderSidebar();
+  loadPostGISInfo();
+}
+
+function updateHeader() {
+  const badge = document.getElementById('connBadge');
+  const label = document.getElementById('connLabel');
+  const connectBtn = document.getElementById('connectBtn');
+  const disconnectBtn = document.getElementById('disconnectBtn');
+
+  if (S.connected) {
+    badge.className = 'badge badge-green';
+    badge.textContent = '⬤ Connected';
+    label.textContent = `${S.connInfo.user}@${S.connInfo.host}:${S.connInfo.port}/${S.activeDb}`;
+    connectBtn.classList.add('hidden');
+    disconnectBtn.classList.remove('hidden');
+  } else {
+    badge.className = 'badge badge-red';
+    badge.textContent = '⬤ Disconnected';
+    label.textContent = '';
+    connectBtn.classList.remove('hidden');
+    disconnectBtn.classList.add('hidden');
+  }
+}
+
+async function switchDatabase(dbName) {
+  try {
+    await api('POST', '/api/switch_db', { database: dbName });
+    S.activeDb = dbName;
+    S.connInfo.database = dbName;
+    S.schema = null;
+    S.table = null;
+    S.schemas = [];
+    S.expandedSchemas.clear();
+    S.tablesBySchema = {};
+    S.schemas = await api('GET', '/api/schemas');
+    updateHeader();
+    document.getElementById('welcomePane').style.display = 'flex';
+    document.getElementById('tablePane').style.display = 'none';
+    renderSidebar();
+    loadPostGISInfo();
+  } catch (e) {
+    alert('Error switching database: ' + e.message);
+  }
+}
+
+async function loadPostGISInfo() {
+  try {
+    const info = await api('GET', '/api/postgis_info');
+    const footer = document.getElementById('sidebarFooter');
+    if (info.version) {
+      const short = info.version.match(/POSTGIS="([^"]+)"/)?.[1] || info.version.substring(0, 40);
+      footer.innerHTML = `<span style="color:#334155;">PostGIS ${short}</span>`;
+    } else {
+      footer.innerHTML = '<span style="color:#475569;">PostGIS: not installed</span>';
+    }
+  } catch (_) {}
+}
+
+// ─── Sidebar ──────────────────────────────────────────────────────────────────
+function renderSidebar() {
+  // Connection top info
+  const sidebarTop = document.getElementById('sidebarTop');
+  if (S.connected) {
+    sidebarTop.innerHTML = `
+      <div style="font-size:11px;color:#475569;margin-bottom:2px;">Connected as</div>
+      <div style="font-size:12px;color:#94a3b8;font-weight:600;">${escHtml(S.connInfo.user)}@${escHtml(S.connInfo.host)}</div>
+    `;
+  } else {
+    sidebarTop.innerHTML = `<div style="font-size:11px;color:#475569;">Click Connect to get started</div>`;
+  }
+
+  // Databases
+  const dbSection = document.getElementById('dbSection');
+  const dbList = document.getElementById('dbList');
+  if (S.databases.length > 0) {
+    dbSection.classList.remove('hidden');
+    dbList.innerHTML = S.databases.map(db => `
+      <div class="db-item ${db === S.activeDb ? 'active' : ''}" onclick="switchDatabase('${escHtml(db)}')">
+        <span>${db === S.activeDb ? '📂' : '🗄️'}</span>
+        <span style="font-weight:${db === S.activeDb ? '600' : '400'}">${escHtml(db)}</span>
+      </div>
+    `).join('');
+  } else {
+    dbSection.classList.add('hidden');
+  }
+
+  // Schema tree
+  const tree = document.getElementById('schemaTree');
+  if (!S.connected) {
+    tree.innerHTML = `<div style="padding:8px 14px;font-size:12px;color:#475569;">Not connected</div>`;
+    return;
+  }
+  if (S.schemas.length === 0) {
+    tree.innerHTML = `<div style="padding:8px 14px;font-size:12px;color:#475569;">No schemas found</div>`;
+    return;
+  }
+
+  let html = '';
+  for (const schema of S.schemas) {
+    const expanded = S.expandedSchemas.has(schema);
+    const tables = S.tablesBySchema[schema] || [];
+    html += `
+      <div class="schema-item" onclick="toggleSchema('${escHtml(schema)}')">
+        <span style="font-size:10px;">${expanded ? '▼' : '▶'}</span>
+        <span>📁</span>
+        <span>${escHtml(schema)}</span>
+        ${tables.length ? `<span style="font-size:10px;color:#475569;margin-left:auto;">${tables.length}</span>` : ''}
+      </div>
+    `;
+    if (expanded) {
+      for (const t of tables) {
+        const isActive = S.schema === schema && S.table === t.table_name;
+        const icon = t.has_geometry ? '🗺️' : (t.table_type === 'VIEW' ? '👁️' : '📋');
+        html += `
+          <div class="table-item ${isActive ? 'active' : ''}"
+               onclick="selectTable('${escHtml(schema)}', '${escHtml(t.table_name)}')">
+            <span>${icon}</span>
+            <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(t.table_name)}</span>
+          </div>
+        `;
+      }
+      if (tables.length === 0) {
+        html += `<div style="padding:4px 14px 4px 30px;font-size:11px;color:#334155;">No tables</div>`;
+      }
+    }
+  }
+  tree.innerHTML = html;
+}
+
+async function toggleSchema(schema) {
+  if (S.expandedSchemas.has(schema)) {
+    S.expandedSchemas.delete(schema);
+  } else {
+    S.expandedSchemas.add(schema);
+    if (!S.tablesBySchema[schema]) {
+      try {
+        S.tablesBySchema[schema] = await api('GET', `/api/tables?schema=${encodeURIComponent(schema)}`);
+      } catch (_) {
+        S.tablesBySchema[schema] = [];
+      }
+    }
+  }
+  renderSidebar();
+}
+
+// ─── Table Selection ──────────────────────────────────────────────────────────
+async function selectTable(schema, table) {
+  S.schema = schema;
+  S.table = table;
+  S.page = 1;
+  S.search = '';
+  S.sortCol = '';
+  S.sortDir = 'ASC';
+  S.tab = 'data';
+  document.getElementById('searchInput').value = '';
+
+  document.getElementById('welcomePane').style.display = 'none';
+  document.getElementById('tablePane').style.display = 'flex';
+  document.getElementById('tableBreadcrumb').textContent = `${schema}.${table}`;
+  switchTab('data', false);
+  renderSidebar();
+  await loadTableData();
+}
+
+function switchTab(tab, doLoad = true) {
+  S.tab = tab;
+  // Each pane's display value when visible
+  const displayVal = { data: 'flex', structure: 'block', sql: 'flex', map: 'flex' };
+  ['data', 'structure', 'sql', 'map'].forEach(t => {
+    document.getElementById(`pane-${t}`).style.display = (t === tab) ? displayVal[t] : 'none';
+    document.getElementById(`tab-${t}`).classList.toggle('active', t === tab);
+  });
+  if (tab === 'structure' && doLoad) loadStructure();
+  if (tab === 'map' && doLoad) initMapTab();
+}
+
+// ─── Data Tab ─────────────────────────────────────────────────────────────────
+let searchTimer = null;
+function debounceSearch(val) {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => { S.search = val; S.page = 1; loadTableData(); }, 350);
+}
+
+async function loadTableData() {
+  showTableLoading();
+  try {
+    const params = new URLSearchParams({
+      page: S.page,
+      limit: S.limit,
+      search: S.search,
+      sort_col: S.sortCol,
+      sort_dir: S.sortDir,
+    });
+    const data = await api('GET', `/api/rows/${enc(S.schema)}/${enc(S.table)}?${params}`);
+    S.columns = data.columns;
+    S.pks = data.primary_keys;
+    S.rows = data.rows;
+    S.total = data.total;
+    S.geomCols = data.columns.filter(c => c.is_geom).map(c => c.column_name);
+    renderDataTab();
+  } catch (e) {
+    document.getElementById('dataBody').innerHTML =
+      `<tr><td colspan="100" class="error-bar" style="padding:16px;">${escHtml(e.message)}</td></tr>`;
+  }
+}
+
+function showTableLoading() {
+  document.getElementById('dataBody').innerHTML =
+    `<tr><td colspan="100" style="text-align:center;padding:40px;color:#94a3b8;">
+      <span class="spin">⟳</span> Loading…
+    </td></tr>`;
+}
+
+function refreshData() { loadTableData(); }
+
+function renderDataTab() {
+  const hasPK = S.pks.length > 0;
+
+  // Headers
+  const head = document.getElementById('dataHead');
+  let thHtml = S.columns.map(c => {
+    const isActive = S.sortCol === c.column_name;
+    const arrow = isActive ? (S.sortDir === 'ASC' ? ' ↑' : ' ↓') : '';
+    return `<th class="${isActive ? 'sort-active' : ''}"
+               onclick="sortBy('${escAttr(c.column_name)}')"
+               title="${escAttr(c.data_type)}${c.is_pk ? ' [PK]' : ''}${c.is_geom ? ' [GEOM]' : ''}">
+              ${escHtml(c.column_name)}${arrow}
+              ${c.is_pk ? ' <small style="color:#d97706">🔑</small>' : ''}
+              ${c.is_geom ? ' <small style="color:#7c3aed">📐</small>' : ''}
+            </th>`;
+  }).join('');
+  if (hasPK) thHtml += '<th style="width:90px;text-align:center;">Actions</th>';
+  head.innerHTML = `<tr>${thHtml}</tr>`;
+
+  // Rows
+  const body = document.getElementById('dataBody');
+  if (S.rows.length === 0) {
+    body.innerHTML = `<tr><td colspan="${S.columns.length + 1}" class="empty-state" style="padding:40px;">
+      No rows found${S.search ? ' — try clearing the search filter' : ''}
+    </td></tr>`;
+  } else {
+    body.innerHTML = S.rows.map(row => {
+      const pkVals = {};
+      S.pks.forEach(pk => { pkVals[pk] = row[pk]; });
+      const pkJson = escAttr(JSON.stringify(pkVals));
+
+      const cells = S.columns.map(c => {
+        const val = row[c.column_name];
+        if (val === null || val === undefined) {
+          return `<td class="null-val">NULL</td>`;
+        }
+        if (c.is_geom) {
+          const short = String(val).substring(0, 40) + (String(val).length > 40 ? '…' : '');
+          return `<td class="geom-val" title="${escAttr(String(val))}">${escHtml(short)}</td>`;
+        }
+        if (c.is_pk) {
+          return `<td class="pk-val">${escHtml(String(val))}</td>`;
+        }
+        const numTypes = ['integer','bigint','numeric','real','double precision','smallint'];
+        if (numTypes.includes(c.data_type)) {
+          return `<td class="num-val">${escHtml(String(val))}</td>`;
+        }
+        const display = String(val);
+        const short = display.length > 80 ? display.substring(0, 80) + '…' : display;
+        return `<td title="${escAttr(display)}">${escHtml(short)}</td>`;
+      }).join('');
+
+      const actions = hasPK ? `
+        <td style="text-align:center;white-space:nowrap;">
+          <button class="btn btn-ghost btn-sm btn-icon" title="Edit"
+                  onclick='openEditModal(${escSingleAttr(JSON.stringify(row))})'>✏️</button>
+          <button class="btn btn-danger btn-sm btn-icon" title="Delete"
+                  onclick='confirmDelete(${escSingleAttr(pkJson)})'>🗑️</button>
+        </td>` : '';
+
+      return `<tr>${cells}${actions}</tr>`;
+    }).join('');
+  }
+
+  // Row count & pagination
+  const totalPages = Math.ceil(S.total / S.limit);
+  document.getElementById('rowCount').textContent =
+    `${S.total.toLocaleString()} row${S.total !== 1 ? 's' : ''}`;
+  renderPagination(totalPages);
+}
+
+function sortBy(col) {
+  if (S.sortCol === col) {
+    S.sortDir = S.sortDir === 'ASC' ? 'DESC' : 'ASC';
+  } else {
+    S.sortCol = col;
+    S.sortDir = 'ASC';
+  }
+  S.page = 1;
+  loadTableData();
+}
+
+function renderPagination(totalPages) {
+  const el = document.getElementById('pagination');
+  if (totalPages <= 1) { el.innerHTML = ''; return; }
+
+  const cur = S.page;
+  let pages = [];
+  if (totalPages <= 7) {
+    pages = Array.from({ length: totalPages }, (_, i) => i + 1);
+  } else {
+    pages = [1];
+    if (cur > 3) pages.push('…');
+    for (let p = Math.max(2, cur - 1); p <= Math.min(totalPages - 1, cur + 1); p++) {
+      pages.push(p);
+    }
+    if (cur < totalPages - 2) pages.push('…');
+    pages.push(totalPages);
+  }
+
+  let html = `<span style="font-size:12px;color:#64748b;margin-right:6px;">
+    Page ${cur} of ${totalPages}
+  </span>`;
+  html += `<button class="page-btn" onclick="goToPage(${cur - 1})" ${cur === 1 ? 'disabled' : ''}>‹ Prev</button>`;
+  for (const p of pages) {
+    if (p === '…') {
+      html += `<span style="padding:4px 6px;color:#64748b;">…</span>`;
+    } else {
+      html += `<button class="page-btn ${p === cur ? 'active' : ''}"
+                       onclick="goToPage(${p})">${p}</button>`;
+    }
+  }
+  html += `<button class="page-btn" onclick="goToPage(${cur + 1})" ${cur === totalPages ? 'disabled' : ''}>Next ›</button>`;
+
+  // Limit selector
+  html += `
+    <span style="margin-left:12px;font-size:12px;color:#64748b;">Rows per page:</span>
+    <select style="width:70px;" onchange="changeLimit(this.value)">
+      ${[50,100,200,500].map(n => `<option ${n===S.limit?'selected':''}>${n}</option>`).join('')}
+    </select>
+  `;
+  el.innerHTML = html;
+}
+
+function goToPage(p) {
+  const totalPages = Math.ceil(S.total / S.limit);
+  if (p < 1 || p > totalPages) return;
+  S.page = p;
+  loadTableData();
+}
+
+function changeLimit(n) {
+  S.limit = parseInt(n);
+  S.page = 1;
+  loadTableData();
+}
+
+// ─── Add / Edit Row ───────────────────────────────────────────────────────────
+function openAddModal() {
+  S.editRow = null;
+  document.getElementById('rowModalTitle').textContent = '＋ Add Row';
+  document.getElementById('rowSaveBtn').textContent = 'Insert';
+  document.getElementById('rowError').classList.add('hidden');
+  renderRowFields(null);
+  showModal('rowModal');
+}
+
+function openEditModal(rowJson) {
+  const row = typeof rowJson === 'string' ? JSON.parse(rowJson) : rowJson;
+  S.editRow = row;
+  document.getElementById('rowModalTitle').textContent = '✏️ Edit Row';
+  document.getElementById('rowSaveBtn').textContent = 'Update';
+  document.getElementById('rowError').classList.add('hidden');
+  renderRowFields(row);
+  showModal('rowModal');
+}
+
+function renderRowFields(row) {
+  const container = document.getElementById('rowFields');
+  let html = '';
+  for (const col of S.columns) {
+    const name = col.column_name;
+    const isEdit = row !== null;
+    const isPK = col.is_pk;
+    const val = row ? (row[name] !== null && row[name] !== undefined ? row[name] : '') : '';
+    const disabled = isEdit && isPK ? 'readonly style="background:#f8fafc;color:#64748b;"' : '';
+
+    let hint = col.data_type;
+    if (col.is_pk) hint += ' • Primary Key';
+    if (col.is_geom) hint += ' • WKT format: POINT(lon lat)';
+    if (col.column_default && !isEdit) hint += ` • default: ${col.column_default}`;
+    if (col.is_nullable === 'YES') hint += ' • nullable';
+
+    const labelHtml = `
+      <label>
+        ${escHtml(name)}
+        ${isPK ? '<span class="pk-badge">PK</span>' : ''}
+        ${col.is_geom ? '<span class="geom-badge">GEOM</span>' : ''}
+        <span style="font-weight:400;color:#94a3b8;margin-left:6px;">${escHtml(hint)}</span>
+      </label>`;
+
+    if (col.is_geom) {
+      html += `<div class="form-group">${labelHtml}
+        <textarea name="${escAttr(name)}" rows="2"
+          placeholder="POINT(longitude latitude)"
+          ${disabled}>${escHtml(val)}</textarea>
+      </div>`;
+    } else if (col.data_type === 'boolean') {
+      const t = String(val).toLowerCase();
+      html += `<div class="form-group">${labelHtml}
+        <select name="${escAttr(name)}" ${disabled}>
+          <option value="" ${val===''?'selected':''}>— NULL —</option>
+          <option value="true" ${t==='true'?'selected':''}>true</option>
+          <option value="false" ${t==='false'?'selected':''}>false</option>
+        </select>
+      </div>`;
+    } else if (col.data_type === 'text' || (col.character_maximum_length && col.character_maximum_length > 200)) {
+      html += `<div class="form-group">${labelHtml}
+        <textarea name="${escAttr(name)}" rows="2" ${disabled}>${escHtml(val)}</textarea>
+      </div>`;
+    } else {
+      const inputType = col.data_type.includes('int') || col.data_type.includes('numeric') || col.data_type.includes('real') || col.data_type.includes('double')
+        ? 'number' : col.data_type === 'date' ? 'date'
+        : col.data_type.includes('timestamp') ? 'datetime-local' : 'text';
+      html += `<div class="form-group">${labelHtml}
+        <input type="${inputType}" name="${escAttr(name)}" value="${escAttr(String(val))}"
+               placeholder="${col.is_nullable === 'YES' ? 'NULL' : ''}" ${disabled}>
+      </div>`;
+    }
+  }
+  container.innerHTML = html;
+}
+
+async function saveRow() {
+  const errEl = document.getElementById('rowError');
+  errEl.classList.add('hidden');
+  const btn = document.getElementById('rowSaveBtn');
+  btn.disabled = true;
+  btn.textContent = '⏳ Saving…';
+
+  const form = document.getElementById('rowForm');
+  const data = {};
+  for (const el of form.elements) {
+    if (el.name) data[el.name] = el.value;
+  }
+
+  // For edit, add PK values (they are readonly inputs)
+  if (S.editRow) {
+    S.pks.forEach(pk => { data[pk] = S.editRow[pk]; });
+  }
+
+  try {
+    if (S.editRow) {
+      await api('PUT', `/api/rows/${enc(S.schema)}/${enc(S.table)}`, data);
+    } else {
+      await api('POST', `/api/rows/${enc(S.schema)}/${enc(S.table)}`, data);
+    }
+    hideModal('rowModal');
+    await loadTableData();
+  } catch (e) {
+    errEl.textContent = e.message;
+    errEl.classList.remove('hidden');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = S.editRow ? 'Update' : 'Insert';
+  }
+}
+
+// ─── Delete ───────────────────────────────────────────────────────────────────
+function confirmDelete(pkJson) {
+  const pkVals = typeof pkJson === 'string' ? JSON.parse(pkJson) : pkJson;
+  S.pendingDeletePK = pkVals;
+  document.getElementById('deleteDetail').textContent =
+    JSON.stringify(pkVals, null, 2);
+  showModal('deleteModal');
+}
+
+async function executeDelete() {
+  try {
+    await api('DELETE', `/api/rows/${enc(S.schema)}/${enc(S.table)}`, S.pendingDeletePK);
+    hideModal('deleteModal');
+    await loadTableData();
+  } catch (e) {
+    alert('Delete failed: ' + e.message);
+  }
+}
+
+// ─── Structure Tab ────────────────────────────────────────────────────────────
+async function loadStructure() {
+  const el = document.getElementById('structureContent');
+  el.innerHTML = '<div style="color:#64748b;">Loading…</div>';
+  try {
+    const [cols, indexes, constraints] = await Promise.all([
+      api('GET', `/api/columns/${enc(S.schema)}/${enc(S.table)}`),
+      api('GET', `/api/indexes/${enc(S.schema)}/${enc(S.table)}`),
+      api('GET', `/api/constraints/${enc(S.schema)}/${enc(S.table)}`),
+    ]);
+    let html = `
+      <div style="font-size:15px;font-weight:700;margin-bottom:12px;color:#0f172a;">
+        📋 ${escHtml(S.schema)}.${escHtml(S.table)} — Columns
+      </div>
+      <table class="struct-table" style="margin-bottom:24px;">
+        <thead>
+          <tr>
+            <th>#</th><th>Column</th><th>Type</th><th>UDT</th>
+            <th>Nullable</th><th>Default</th><th>Flags</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${cols.map(c => `
+            <tr>
+              <td style="color:#94a3b8;">${c.ordinal_position}</td>
+              <td style="font-weight:600;">${escHtml(c.column_name)}</td>
+              <td><span class="type-badge">${escHtml(c.data_type)}</span></td>
+              <td><span class="type-badge">${escHtml(c.udt_name)}</span></td>
+              <td>${c.is_nullable === 'YES' ? '✓' : '<span style="color:#dc2626">✗</span>'}</td>
+              <td style="font-family:monospace;font-size:11px;color:#64748b;">${c.column_default ? escHtml(String(c.column_default)) : '—'}</td>
+              <td>
+                ${c.is_pk ? '<span class="pk-badge">PK</span> ' : ''}
+                ${c.is_geom ? '<span class="geom-badge">GEOM</span>' : ''}
+              </td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    `;
+
+    if (indexes.length > 0) {
+      html += `
+        <div style="font-size:14px;font-weight:700;margin-bottom:10px;color:#0f172a;">🔍 Indexes</div>
+        <table class="struct-table" style="margin-bottom:24px;">
+          <thead><tr><th>Name</th><th>Definition</th></tr></thead>
+          <tbody>
+            ${indexes.map(i => `
+              <tr>
+                <td style="font-weight:600;">${escHtml(i.indexname)}</td>
+                <td style="font-family:monospace;font-size:11px;color:#374151;">${escHtml(i.indexdef)}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      `;
+    }
+
+    if (constraints.length > 0) {
+      html += `
+        <div style="font-size:14px;font-weight:700;margin-bottom:10px;color:#0f172a;">🔒 Constraints</div>
+        <table class="struct-table">
+          <thead><tr><th>Name</th><th>Type</th><th>Columns</th><th>References</th></tr></thead>
+          <tbody>
+            ${constraints.map(c => `
+              <tr>
+                <td style="font-weight:600;">${escHtml(c.constraint_name)}</td>
+                <td><span class="type-badge">${escHtml(c.constraint_type)}</span></td>
+                <td style="font-family:monospace;font-size:12px;">${escHtml(c.columns || '')}</td>
+                <td style="font-size:12px;color:#64748b;">${c.foreign_table ? escHtml(c.foreign_table) + '(' + escHtml(c.foreign_columns || '') + ')' : '—'}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      `;
+    }
+
+    el.innerHTML = html;
+  } catch (e) {
+    el.innerHTML = `<div class="error-bar">${escHtml(e.message)}</div>`;
+  }
+}
+
+// ─── SQL Editor ───────────────────────────────────────────────────────────────
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+    if (S.tab === 'sql') { e.preventDefault(); runSQL(); }
+  }
+});
+
+async function runSQL() {
+  const sql = document.getElementById('sqlInput').value.trim();
+  if (!sql) return;
+  const resultsEl = document.getElementById('sqlResults');
+  const statusEl = document.getElementById('sqlStatus');
+  statusEl.textContent = '⏳ Running…';
+  resultsEl.innerHTML = '';
+
+  const t0 = Date.now();
+  try {
+    const result = await api('POST', '/api/sql', { sql });
+    const ms = Date.now() - t0;
+
+    if (result.type === 'select') {
+      statusEl.innerHTML = `<span style="color:#059669;">✓ ${result.row_count} row${result.row_count !== 1 ? 's' : ''} — ${ms}ms</span>`;
+      if (result.rows.length === 0) {
+        resultsEl.innerHTML = '<div class="info-bar">Query returned 0 rows.</div>';
+        return;
+      }
+      let html = `<div style="overflow:auto;max-height:400px;">
+        <table class="data-table">
+          <thead><tr>${result.columns.map(c => `<th>${escHtml(c)}</th>`).join('')}</tr></thead>
+          <tbody>`;
+      for (const row of result.rows) {
+        html += '<tr>' + result.columns.map(c => {
+          const v = row[c];
+          if (v === null || v === undefined) return `<td class="null-val">NULL</td>`;
+          const s = String(v);
+          return `<td title="${escAttr(s)}">${escHtml(s.length > 120 ? s.substring(0, 120) + '…' : s)}</td>`;
+        }).join('') + '</tr>';
+      }
+      html += '</tbody></table></div>';
+      resultsEl.innerHTML = html;
+    } else {
+      statusEl.innerHTML = `<span style="color:#059669;">✓ ${result.message} — ${ms}ms</span>`;
+      resultsEl.innerHTML = `<div class="info-bar">${escHtml(result.message)}</div>`;
+    }
+  } catch (e) {
+    const ms = Date.now() - t0;
+    statusEl.innerHTML = `<span style="color:#dc2626;">✗ Error — ${ms}ms</span>`;
+    resultsEl.innerHTML = `<div class="error-bar" style="white-space:pre-wrap;">${escHtml(e.message)}</div>`;
+  }
+}
+
+// ─── Map Tab ──────────────────────────────────────────────────────────────────
+function initMapTab() {
+  // Populate geometry column selector
+  const sel = document.getElementById('geomColSelect');
+  if (S.geomCols.length === 0) {
+    sel.innerHTML = '<option>No geometry columns</option>';
+    document.getElementById('mapStatus').textContent = 'This table has no geometry columns.';
+    return;
+  }
+  sel.innerHTML = S.geomCols.map(c => `<option value="${escAttr(c)}">${escHtml(c)}</option>`).join('');
+  document.getElementById('mapStatus').textContent = '';
+
+  // Init map if needed
+  if (!S.map) {
+    S.map = L.map('mapContainer').setView([20, 0], 2);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+    }).addTo(S.map);
+  }
+
+  if (S.geomCols.length > 0) loadMap();
+}
+
+async function loadMap() {
+  if (!S.map) return;
+  const geomCol = document.getElementById('geomColSelect').value;
+  if (!geomCol || geomCol === 'No geometry columns') return;
+
+  const statusEl = document.getElementById('mapStatus');
+  statusEl.textContent = '⏳ Loading geometries…';
+
+  try {
+    const geojson = await api('GET',
+      `/api/geojson/${enc(S.schema)}/${enc(S.table)}?geom_col=${enc(geomCol)}&limit=2000`
+    );
+
+    if (S.mapLayer) { S.map.removeLayer(S.mapLayer); S.mapLayer = null; }
+
+    if (geojson.features.length === 0) {
+      statusEl.textContent = 'No geometry data found.';
+      return;
+    }
+
+    S.mapLayer = L.geoJSON(geojson, {
+      style: { color: '#1d4ed8', weight: 2, opacity: 0.8, fillOpacity: 0.3 },
+      pointToLayer: (_, latlng) => L.circleMarker(latlng, {
+        radius: 7, fillColor: '#1d4ed8', color: '#1e40af',
+        weight: 2, opacity: 1, fillOpacity: 0.8,
+      }),
+      onEachFeature: (feature, layer) => {
+        const props = feature.properties || {};
+        const rows = Object.entries(props)
+          .filter(([, v]) => v !== null && v !== undefined)
+          .map(([k, v]) => `<tr><td style="font-weight:600;padding:3px 8px 3px 0;">${escHtml(k)}</td><td>${escHtml(String(v))}</td></tr>`)
+          .join('');
+        layer.bindPopup(rows
+          ? `<table style="font-size:12px;">${rows}</table>`
+          : '<em style="color:#94a3b8;">No properties</em>');
+      },
+    }).addTo(S.map);
+
+    try { S.map.fitBounds(S.mapLayer.getBounds(), { padding: [20, 20] }); } catch (_) {}
+    setTimeout(() => S.map.invalidateSize(), 120);
+    statusEl.innerHTML = `<span style="color:#059669;">✓ ${geojson.features.length} feature${geojson.features.length !== 1 ? 's' : ''} loaded</span>`;
+  } catch (e) {
+    statusEl.innerHTML = `<span style="color:#dc2626;">Error: ${escHtml(e.message)}</span>`;
+  }
+}
+
+// ─── Escape helpers ───────────────────────────────────────────────────────────
+function escHtml(s) {
+  return String(s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+function escAttr(s) { return escHtml(s); }
+function escSingleAttr(s) { return String(s).replace(/'/g, '&#39;'); }
+function enc(s) { return encodeURIComponent(s); }
+
+// ─── Init ─────────────────────────────────────────────────────────────────────
+(async () => {
+  // Check if already connected (page reload)
+  try {
+    const status = await api('GET', '/api/status');
+    if (status.connected) {
+      S.connected = true;
+      S.connInfo = {
+        host: status.host, port: status.port,
+        user: status.user, database: status.database,
+      };
+      S.activeDb = status.database;
+      document.getElementById('f_host').value = status.host || 'localhost';
+      document.getElementById('f_port').value = status.port || 5432;
+      document.getElementById('f_user').value = status.user || '';
+      document.getElementById('f_database').value = status.database || '';
+      updateHeader();
+      await afterConnect();
+      return;
+    }
+  } catch (_) {}
+
+  // Pre-fill defaults and open connect modal
+  document.getElementById('connectCancelBtn').classList.add('hidden');
+  openConnectModal();
+})();
+</script>
+</body>
+</html>
